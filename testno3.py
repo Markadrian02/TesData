@@ -2,6 +2,8 @@ import pandas as pd
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import OneHotEncoder
 import numpy as np
+from fpdf import FPDF, XPos, YPos
+from fpdf.fonts import FontFace
 
 # --- Bagian 1: Memuat dan Menggabungkan Data ---
 print("Langkah 1: Memuat dan Menggabungkan Data...")
@@ -129,6 +131,55 @@ def get_content_based_recommendations(client_id, top_n=5):
 print("Model Content-Based Filtering siap.")
 print("-" * 30)
 
+def buat_laporan_pdf(client_id, owned_investments, hybrid_recs_df):
+    pdf = FPDF()
+    pdf.add_page()
+    heading_style = FontFace(emphasis="B")
+
+    # Judul
+    pdf.set_font('Helvetica', 'B', 16)
+    pdf.cell(0, 10, 'Laporan Rekomendasi Investasi', new_x=XPos.LMARGIN, new_y=YPos.NEXT, align='C')
+    pdf.set_font('Helvetica', '', 12)
+    pdf.cell(0, 10, f'Klien: {client_id}', new_x=XPos.LMARGIN, new_y=YPos.NEXT, align='C')
+    pdf.ln(10)
+
+    # Portofolio Saat Ini
+    pdf.set_font('Helvetica', 'B', 12)
+    pdf.cell(0, 10, 'Portofolio Saat Ini:', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font('Helvetica', '', 10)
+    for product in owned_investments:
+        pdf.cell(0, 5, f'- {product}', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(5)
+
+    # Tabel Rekomendasi Gabungan (Hybrid)
+    pdf.set_font('Helvetica', 'B', 12)
+    pdf.cell(0, 10, 'Top 5 Rekomendasi Produk Baru', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    if hybrid_recs_df.empty:
+        pdf.set_font('Helvetica', '', 10)
+        pdf.cell(0, 10, 'Tidak ada rekomendasi.', border=1, align='C')
+    else:
+        table_data = []
+        for product_name, row in hybrid_recs_df.iterrows():
+            product_info = f"{product_name}\n(Skor: {row['Skor']:.2f})"
+            analysis_text = row['Alasan']
+            table_data.append([product_info, analysis_text])
+        
+        pdf.set_font("Helvetica", size=9)
+        with pdf.table(col_widths=(60, 120), text_align="LEFT", borders_layout="HORIZONTAL_LINES", headings_style=heading_style) as table:
+            headings = table.row()
+            headings.cell("Produk", align='CENTER')
+            headings.cell("Alasan Rekomendasi", align='CENTER')
+            for row_data in table_data:
+                row = table.row()
+                row.cell(row_data[0])
+                row.cell(row_data[1])
+
+    file_name = f"Laporan_Rekomendasi_No3_{client_id}.pdf"
+    pdf.output(file_name)
+    print("\n" + "="*50 + "\n")
+    print(f"✅ Laporan PDF berhasil dibuat: {file_name}")
+
 
 # --- Bagian 4 (MODIFIKASI FINAL): Hybrid Recommendation dengan Alasan Detail ---
 print("Langkah 4: Menjalankan Sistem Rekomendasi Hibrida...")
@@ -244,5 +295,10 @@ if not orders_df.empty:
             reason = row['Alasan']
             print(f"\n- {product_name} (Skor: {score:.2f})")
             print(f"  └─ alasan: {reason}")
+
+        buat_laporan_pdf(
+        client_id=target_client_id,
+        owned_investments=owned_investments,
+        hybrid_recs_df=final_recommendations)
 else:
     print("File 'Product Orders.xlsx' kosong, tidak ada data untuk diproses.")
