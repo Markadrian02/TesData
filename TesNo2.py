@@ -2,6 +2,8 @@ import pandas as pd
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.preprocessing import OneHotEncoder
 import numpy as np
+from fpdf import FPDF 
+from datetime import datetime
 
 # --- Bagian 1: Memuat dan Menggabungkan Data ---
 print("Langkah 1: Memuat dan Menggabungkan Data...")
@@ -67,6 +69,97 @@ def get_content_based_recommendations(client_id, top_n=5):
 print("Model Content-Based Filtering siap.")
 print("-" * 30)
 
+# --- FUNGSI BARU UNTUK MEMBUAT PDF ---
+from fpdf.enums import XPos, YPos
+from fpdf.fonts import FontFace
+def buat_laporan_pdf(client_id, owned_investments, content_recs, collab_recs, hybrid_recs):
+    pdf = FPDF()
+    pdf.add_page()
+    
+    # Judul
+    pdf.set_font('Helvetica', 'B', 16)
+    pdf.cell(0, 10, 'Laporan Rekomendasi Investasi', new_x=XPos.LMARGIN, new_y=YPos.NEXT, align='C')
+    pdf.set_font('Helvetica', '', 12)
+    pdf.cell(0, 10, f'Klien: {client_id}', new_x=XPos.LMARGIN, new_y=YPos.NEXT, align='C')
+    pdf.ln(10)
+
+    # Portofolio Saat Ini
+    pdf.set_font('Helvetica', 'B', 12)
+    pdf.cell(0, 10, 'Portofolio Saat Ini:', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font('Helvetica', '', 10)
+    for product in owned_investments:
+        pdf.cell(0, 5, f'- {product}', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(5)
+
+    # Helper function untuk membuat tabel sederhana
+    def buat_tabel(title, data, headers):
+        pdf.set_font('Helvetica', 'B', 12)
+        pdf.cell(0, 10, title, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        
+        # --- PERBAIKAN 1: Buat objek FontFace ---
+        heading_style = FontFace(emphasis="B")
+        
+        with pdf.table(col_widths=(120, 50), text_align="LEFT", headings_style=heading_style) as table:
+            headings = table.row()
+            for header in headers:
+                headings.cell(header, align='CENTER')
+            
+            if not data:
+                row = table.row()
+                row.cell('Tidak ada rekomendasi.', colspan=2, align='C')
+            else:
+                for row_data in data:
+                    row = table.row()
+                    row.cell(str(row_data[0]))
+                    row.cell(str(row_data[1]), align='R')
+        pdf.ln(5)
+
+    data_content = [(prod, f"{score:.2f}") for prod, score in content_recs.items()]
+    buat_tabel('1. Berdasarkan Histori Personal (Content-Based)', data_content, ['Produk', 'Skor Kemiripan'])
+    data_collab = [(prod, f"{score:.0f}") for prod, score in collab_recs.items()]
+    buat_tabel('2. Berdasarkan Tren Pasar (Collaborative)', data_collab, ['Produk', 'Skor Popularitas'])
+
+    # Tabel Rekomendasi Gabungan (Hybrid)
+    pdf.set_font('Helvetica', 'B', 12)
+    pdf.cell(0, 10, '3. Rekomendasi Gabungan (Hybrid) - Pilihan Terbaik', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+    if not hybrid_recs:
+        pdf.set_font('Helvetica', '', 10)
+        pdf.cell(0, 10, 'Tidak ada rekomendasi.', border=1, align='C')
+    else:
+        table_data = []
+        for rec in hybrid_recs:
+            # ... (logika untuk menyiapkan data tabel tidak berubah)
+            owned_tag = "[DIMILIKI]" if rec['Is Owned'] else "[PELUANG BARU]"
+            product_info = f"{rec['Product']} {owned_tag}\n(Skor: {rec['Skor']:.2f})"
+            val_collab = rec['Percent Collab'].iloc[0] if isinstance(rec['Percent Collab'], pd.Series) else rec['Percent Collab']
+            val_content = rec['Percent Content'].iloc[0] if isinstance(rec['Percent Content'], pd.Series) else rec['Percent Content']
+            reason_collab = f"Tren ({val_collab:.0f}%): {rec['Reason Collab']}"
+            reason_content = f"Histori ({val_content:.0f}%): {rec['Reason Content']}"
+            analysis_text = f"{reason_collab}\n{reason_content}"
+            table_data.append([product_info, analysis_text])
+            
+        pdf.set_font("Helvetica", size=9)
+        # --- PERBAIKAN 2: Buat objek FontFace ---
+        heading_style_hybrid = FontFace(emphasis="B")
+
+        with pdf.table(col_widths=(70, 110), text_align="LEFT", borders_layout="HORIZONTAL_LINES", headings_style=heading_style_hybrid) as table:
+            headings = table.row()
+            headings.cell("Produk", align='CENTER')
+            headings.cell("Analisis Rekomendasi", align='CENTER')
+
+            for row_data in table_data:
+                row = table.row()
+                row.cell(row_data[0])
+                row.cell(row_data[1])
+
+    # Simpan file PDF
+    file_name = f"Laporan_Rekomendasi_No2_{client_id}.pdf"
+    pdf.output(file_name)
+    print("\n" + "="*50 + "\n")
+    print(f"✅ Laporan PDF berhasil dibuat: {file_name}")
+    print("="*50)
+
 # --- Bagian 4: Fungsi Hybrid Recommendation (Tidak diubah) ---
 def get_hybrid_recommendations(client_id, owned_products_list, top_n=5, w_collab=0.6, w_content=0.4):
     collab_recs = get_collaborative_recommendations(client_id, top_n * 5)
@@ -119,6 +212,7 @@ if not orders_df.empty:
     print("Produk yang sudah dimiliki:")
     for p in owned_investments: print(f"- {p}")
     print("\n" + "="*50 + "\n")
+    # Panggil semua fungsi rekomendasi
 
     # --- 1. Panggil dan tampilkan rekomendasi berdasarkan HISTORI PERSONAL ---
     print("1. Rekomendasi Berdasarkan Histori Personal Anda (Content-Based)")
@@ -166,6 +260,13 @@ if not orders_df.empty:
                 # Cek jika itu Series, ambil iloc[0], jika tidak, gunakan seperti biasa
                 val_content = rec['Percent Content'].iloc[0] if isinstance(rec['Percent Content'], pd.Series) else rec['Percent Content']
                 print(f"     ▶ (Histori) Kontribusi {val_content:.0f}%: {rec['Reason Content']}")
+
+        buat_laporan_pdf(
+        client_id=target_client_id,
+        owned_investments=owned_investments,
+        content_recs=content_recommendations,
+        collab_recs=collab_recommendations,
+        hybrid_recs=hybrid_recommendations)
 
 else:
     print("File 'Product Orders.xlsx' kosong, tidak ada data untuk diproses.")
